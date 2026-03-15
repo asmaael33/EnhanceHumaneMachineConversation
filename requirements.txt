@@ -1,10 +1,2 @@
-streamlit
-speechrecognition
-pyaudio
-openai
-pyttsx3
-streamlit-webrtc
-av
-google-generativeai
-pydub
-streamlit-webrtc
+streamlit==1.32.0
+SpeechRecognition==3.10.0
