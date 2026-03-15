@@ -1,13 +1,11 @@
 ﻿import streamlit as st
 from streamlit_webrtc import webrtc_streamer, WebRtcMode, AudioProcessorBase
 import speech_recognition as sr
-import tempfile
-import wave
+import tempfile, wave
 
 st.set_page_config(page_title="Chat vocal style WhatsApp", layout="centered")
-st.title("💬 Chat vocal avec micro")
+st.title("💬 Chat vocal style WhatsApp")
 
-# Historique des messages
 if "messages" not in st.session_state:
     st.session_state["messages"] = []
 
@@ -19,23 +17,32 @@ for msg in st.session_state["messages"]:
         st.chat_message("user").write("🎤 Message vocal")
         st.chat_message("assistant").write(f"📝 Transcription : {msg['content']}")
 
-# Zone d'entrée texte
+# Zone texte
 user_text = st.chat_input("Écris ton message ici...")
 if user_text:
     st.session_state["messages"].append({"type": "text", "content": user_text})
     st.rerun()
 
-# Capture audio via le micro du navigateur
+# Classe pour capturer l'audio
 class AudioProcessor(AudioProcessorBase):
     def __init__(self):
         self.frames = []
+        self.recording = False
+
+    def start_recording(self):
+        self.frames = []
+        self.recording = True
+
+    def stop_recording(self):
+        self.recording = False
+        return b"".join(self.frames)
 
     def recv_audio(self, frame):
-        # Récupère les données audio
-        self.frames.append(frame.to_ndarray().tobytes())
+        if self.recording:
+            self.frames.append(frame.to_ndarray().tobytes())
         return frame
 
-# Interface micro
+# Initialisation du flux WebRTC
 ctx = webrtc_streamer(
     key="speech",
     mode=WebRtcMode.SENDONLY,
@@ -44,27 +51,37 @@ ctx = webrtc_streamer(
     audio_processor_factory=AudioProcessor,
 )
 
-# Bouton pour transcrire
-if ctx.audio_processor and st.button("📝 Transcrire le message vocal"):
-    # Sauvegarde temporaire du flux audio
-    temp_wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-    wf = wave.open(temp_wav.name, "wb")
-    wf.setnchannels(1)
-    wf.setsampwidth(2)  # 16 bits
-    wf.setframerate(16000)
-    wf.writeframes(b"".join(ctx.audio_processor.frames))
-    wf.close()
+# Interface bouton "maintenir pour parler"
+if ctx.audio_processor:
+    st.write("👉 Maintiens le bouton ci-dessous pour enregistrer, relâche pour arrêter.")
+    # Utilisation de Streamlit pour simuler mousedown/mouseup
+    # En pratique, il faudrait un composant JS custom pour capter ces événements
+    if st.button("🎙️ Maintenir pour parler"):
+        ctx.audio_processor.start_recording()
+        st.info("⏺️ Enregistrement en cours... Relâche pour arrêter.")
 
-    # Transcription
-    recognizer = sr.Recognizer()
-    with sr.AudioFile(temp_wav.name) as source:
-        audio_data = recognizer.record(source)
-        try:
-            text = recognizer.recognize_google(audio_data, language="fr-FR")
-            st.success(f"📝 Transcription : {text}")
-            st.session_state["messages"].append({"type": "audio", "content": text})
-            st.rerun()
-        except sr.UnknownValueError:
-            st.error("❌ Impossible de comprendre l'audio.")
-        except sr.RequestError as e:
-            st.error(f"⚠️ Erreur du service Google: {e}")
+    if st.button("🛑 Relâcher pour arrêter"):
+        audio_bytes = ctx.audio_processor.stop_recording()
+
+        # Sauvegarde temporaire
+        temp_wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+        wf = wave.open(temp_wav.name, "wb")
+        wf.setnchannels(1)
+        wf.setsampwidth(2)  # 16 bits
+        wf.setframerate(16000)
+        wf.writeframes(audio_bytes)
+        wf.close()
+
+        # Transcription
+        recognizer = sr.Recognizer()
+        with sr.AudioFile(temp_wav.name) as source:
+            audio_data = recognizer.record(source)
+            try:
+                text = recognizer.recognize_google(audio_data, language="fr-FR")
+                st.success(f"📝 Transcription : {text}")
+                st.session_state["messages"].append({"type": "audio", "content": text})
+                st.rerun()
+            except sr.UnknownValueError:
+                st.error("❌ Impossible de comprendre l'audio.")
+            except sr.RequestError as e:
+                st.error(f"⚠️ Erreur du service Google: {e}")
